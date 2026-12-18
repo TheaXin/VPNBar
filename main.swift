@@ -110,6 +110,7 @@ func warningInk(_ i:Int)->NSColor {
 func glassPanel(_ content:UsageView)->NSView {
  let wrapper=NSView(frame:content.bounds)
  wrapper.setFrameOrigin(.zero)
+ wrapper.appearance=NSAppearance(named:.darkAqua)
  wrapper.wantsLayer=true;wrapper.layer?.cornerRadius=18;wrapper.layer?.masksToBounds=true
  content.autoresizingMask=[.width,.height]
  let frame=wrapper.bounds
@@ -120,7 +121,7 @@ func glassPanel(_ content:UsageView)->NSView {
    glass.frame=frame
    if glass.responds(to:NSSelectorFromString("setStyle:")){glass.setValue(1,forKey:"style")}
    if glass.responds(to:NSSelectorFromString("setTintColor:")){
-    glass.setValue(NSColor.windowBackgroundColor.withAlphaComponent(0.18),forKey:"tintColor")
+    glass.setValue(NSColor.black.withAlphaComponent(0.42),forKey:"tintColor")
    }
    glass.setValue(18.0,forKey:"cornerRadius")
    glass.setValue(content,forKey:"contentView")
@@ -137,13 +138,13 @@ final class UsageView:NSView {
  override var isFlipped:Bool {true}
  init(_ b:Balance,_ busy:Bool,_ stale:Bool){
   super.init(frame:NSRect(x:0,y:0,width:268,height:252))
-  let dim=NSColor.secondaryLabelColor
+  let dim=NSColor.white.withAlphaComponent(0.88)
   var accent=dim
   if !stale,let u=b.used,let t=b.total,let when=b.updated {
    let hue=warningInk(level(u,budget(when,t),t))
    accent=NSColor(srgbRed:hue.redComponent,green:hue.greenComponent,blue:hue.blueComponent,alpha:1).blended(withFraction:0.18,of:.gray) ?? hue
   }
-  func label(_ s:String,_ x:CGFloat,_ y:CGFloat,_ size:CGFloat,_ weight:NSFont.Weight = .regular,_ color:NSColor = .labelColor,_ right:Bool=false){
+  func label(_ s:String,_ x:CGFloat,_ y:CGFloat,_ size:CGFloat,_ weight:NSFont.Weight = .regular,_ color:NSColor = .white,_ right:Bool=false){
    let l=NSTextField(labelWithString:s)
    l.font = .systemFont(ofSize:size,weight:weight)
    l.textColor=color
@@ -263,7 +264,8 @@ class Quota:NSObject,NSApplicationDelegate,NSWindowDelegate {
    button.font = .systemFont(ofSize:12,weight:.regular)
    button.image=NSImage(systemSymbolName:symbol,accessibilityDescription:nil)?.withSymbolConfiguration(.init(pointSize:11,weight:.regular))
    button.imagePosition = .imageLeft
-   button.contentTintColor = .labelColor
+   button.contentTintColor = .white
+   button.attributedTitle=NSAttributedString(string:name,attributes:[.foregroundColor:NSColor.white,.font:NSFont.systemFont(ofSize:12,weight:.regular)])
    content.addSubview(button)
    return button
   }
