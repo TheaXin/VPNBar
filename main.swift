@@ -24,22 +24,30 @@ struct Balance:Codable {
   else if status != "login"{status="offline"}
  }
 }
+let demo = CommandLine.arguments.contains("--demo")
+let prefs=UserDefaults.standard
+var mode=demo ? "demo" : prefs.string(forKey:"source") ?? (FileManager.default.fileExists(atPath:state.path) ? "web" : "")
+var resetDay=mode=="feed" ? min(31,max(1,prefs.integer(forKey:"resetDay"))) : 17
+func cycle(_ date:Date)->(Calendar,Date,Date) {
+ var c=Calendar(identifier:.gregorian)
+ c.timeZone=mode=="feed" ? .current : TimeZone(identifier:"Asia/Hong_Kong")!
+ let month=c.dateInterval(of:.month,for:date)!.start
+ func boundary(_ offset:Int)->Date {
+  let m=c.date(byAdding:.month,value:offset,to:month)!
+  let d=min(resetDay,c.range(of:.day,in:.month,for:m)!.count)
+  return c.date(byAdding:.day,value:d-1,to:m)!
+ }
+ let offset=date<boundary(0) ? -1 : 0
+ return (c,boundary(offset),boundary(offset+1))
+}
 func resetLabel(_ date:Date)->String {
- var cal=Calendar(identifier:.gregorian)
- cal.timeZone=TimeZone(identifier:"Asia/Hong_Kong")!
- let start=cal.startOfDay(for:date)
- if cal.component(.day,from:start)==17{return "今天重置   ·   以官网为准"}
- let next=cal.nextDate(after:start,matching:DateComponents(day:17),matchingPolicy:.nextTime)!
- let days=cal.dateComponents([.day],from:start,to:next).day!
- return "距重置还有 "+String(days)+" 天   ·   "+String(cal.component(.month,from:next))+" 月 17 日"
+ let (cal,start,next)=cycle(date)
+ if cal.isDate(date,inSameDayAs:start){return "今天重置   ·   以服务商为准"}
+ let days=cal.dateComponents([.day],from:cal.startOfDay(for:date),to:next).day!
+ return "距重置还有 "+String(days)+" 天   ·   "+String(cal.component(.month,from:next))+" 月 "+String(cal.component(.day,from:next))+" 日"
 }
 func cycleDays(_ date:Date)->(today:Int,days:Int) {
- var c=Calendar(identifier:.gregorian)
- c.timeZone=TimeZone(identifier:"Asia/Hong_Kong")!
- let month=c.dateInterval(of:.month,for:date)!.start
- let day=c.date(byAdding:.day,value:16,to:month)!
- let start=date<day ? c.date(byAdding:.month,value:-1,to:day)! : day
- let end=c.date(byAdding:.month,value:1,to:start)!
+ let (c,start,end)=cycle(date)
  let days=c.dateComponents([.day],from:start,to:end).day!
  let today=c.dateComponents([.day],from:start,to:c.startOfDay(for:date)).day!+1
  return (today,days)
@@ -64,6 +72,7 @@ func details(_ b:Balance)->[String]{
  return [String(format:"已用流量    %.2f / %.0f GB",u,t),String(format:"剩余流量    %.2f GB",max(0,t-u))]
 }
 if CommandLine.arguments.contains("--test"){
+ mode="web";resetDay=17
  for (day,n) in [("2026-12-18",30),("2027-01-16",1),("2027-01-17",0),("2028-02-18",28)] {
   let label=resetLabel(ISO8601DateFormatter().date(from:day+"T00:00:00+08:00")!)
   precondition(n==0 ? label.contains("今天") : label.contains("还有 "+String(n)+" 天"))
@@ -88,6 +97,10 @@ if CommandLine.arguments.contains("--test"){
  test.used=28.00
  test.updated=iso.date(from:"2026-12-18T09:00:00+08:00")
  precondition(daily(test)[0].contains("16.13") && daily(test)[1].contains("14.00"))
+ resetDay=31
+ precondition(cycleDays(iso.date(from:"2028-02-29T10:00:00+08:00")!).today==1)
+ precondition(cycleDays(iso.date(from:"2026-02-28T10:00:00+08:00")!).days==31)
+ resetDay=17
  print("OK",daily(test),daily(b),b.remaining,details(b),resetLabel(Date()));exit(0)
 }
 func run(_ file:String)->String {
@@ -149,6 +162,13 @@ final class UsageView:NSView {
    l.font = .systemFont(ofSize:size,weight:weight)
    l.textColor=color
    l.sizeToFit()
+   if !right && (y==48 || y==78 || y==128) {
+    let maxWidth:CGFloat = y==128 ? 119 : 174
+    while l.frame.width>maxWidth && (l.font?.pointSize ?? 0)>10 {
+     l.font = .systemFont(ofSize:(l.font?.pointSize ?? size)-1,weight:weight)
+     l.sizeToFit()
+    }
+   }
    l.setFrameOrigin(NSPoint(x:right ? x-l.frame.width : x,y:y))
    addSubview(l)
   }
@@ -158,12 +178,13 @@ final class UsageView:NSView {
    addSubview(line)
   }
   label("VPNBar",14,9,13,.medium)
-  label(CommandLine.arguments.contains("--demo") ? "演示" : "速云",254,10,11,.regular,dim,true)
+  label(demo ? "演示" : mode=="feed" ? "订阅" : mode=="web" ? "速云" : "未设置",254,10,11,.regular,dim,true)
   label("剩余流量",14,33,11,.regular,dim)
   let valid=b.used != nil && b.total != nil
   let u=b.used ?? 0,t=b.total ?? 0
-  label(valid ? String(format:"%.2f GB",max(0,t-u)) : "—",13,48,22,.medium)
-  label(valid ? String(format:"已用 %.2f GB  /  共 %.0f GB",u,t) : "等待官网数据",14,78,11,.regular,dim)
+  let amount=valid ? String(format:"%.2f GB",max(0,t-u)) : "—"
+  label(amount,13,48,amount.count>11 ? 17 : 22,.medium)
+  label(valid ? String(format:"已用 %.2f / 共 %.2f GB",u,t) : "等待用量数据",14,78,11,.regular,dim)
   let pct=valid && t>0 ? max(0,1-u/t) : 0
   let ring=NSImage(size:NSSize(width:62,height:62),flipped:false){_ in
    for (fraction,color) in [(1.0,NSColor.tertiaryLabelColor.withAlphaComponent(0.18)),(pct,stale ? dim : accent)] where fraction>0 {
@@ -191,7 +212,7 @@ final class UsageView:NSView {
   label(parts.last ?? "",254,162,12,.regular,dim,true)
   let f=DateFormatter();f.dateFormat=stale ? "MM-dd HH:mm" : "HH:mm"
   let stamp=b.updated.map{f.string(from:$0)+" 更新"} ?? "尚未同步"
-  label(busy ? "正在刷新…" : b.status=="login" ? "请重新登录" : stale ? "暂未同步" : "每 10 分钟刷新",14,185,11,.regular,dim)
+  label(busy ? "正在刷新…" : b.status=="login" ? "请重新登录" : mode.isEmpty ? "点击设置添加订阅" : stale ? "暂未同步" : "每 10 分钟刷新",14,185,11,.regular,dim)
   rule(207)
   label(stamp,254,185,11,.regular,dim,true)
  }
@@ -205,6 +226,9 @@ final class GlassWindow:NSPanel {
 class Quota:NSObject,NSApplicationDelegate,NSWindowDelegate {
  let item=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
  var b=(try? JSONDecoder().decode(Balance.self,from:Data(contentsOf:state))) ?? Balance()
+ let settings=Settings()
+ var generation=0
+ var lastError:String?
  var busy=false
  func applicationDidFinishLaunching(_ notification:Notification){
   configurePanel()
@@ -213,15 +237,25 @@ class Quota:NSObject,NSApplicationDelegate,NSWindowDelegate {
    draw()
    return
   }
-  refresh()
+  settings.apply={ [weak self] source,day,traffic in
+   guard let self=self else{return}
+   self.generation+=1;self.busy=false;self.lastError=nil
+   if mode != source || traffic != nil {self.b=Balance()}
+   mode=source;resetDay=day
+   prefs.set(source,forKey:"source");prefs.set(day,forKey:"resetDay")
+   if let traffic=traffic {self.b.receive(traffic.result)}
+   self.persist();self.draw()
+   if traffic==nil && !mode.isEmpty {self.refresh()}
+  }
+  if mode.isEmpty {b=Balance();draw();configureSource()} else {refresh()}
   Timer.scheduledTimer(withTimeInterval:600,repeats:true){[weak self] _ in self?.refresh()}.tolerance=3
  }
  func draw(){
-  let login=b.status=="login"
+  let login=mode=="web" && b.status=="login"
   let stale=b.status != "ok" || Date().timeIntervalSince(b.updated ?? .distantPast)>720
-  let title=login ? "速云需登录" : (b.used==nil ? "速云 ···" : (stale ? "~" : "")+b.remaining)
+  let title=login ? "速云需登录" : (b.used==nil ? "VPNBar" : (stale ? "~" : "")+b.remaining)
   let btn=item.button
-  btn?.image=NSImage(systemSymbolName:"globe",accessibilityDescription:"速云 VPN 流量")?.withSymbolConfiguration(.init(pointSize:13,weight:.medium))
+  btn?.image=NSImage(systemSymbolName:"globe",accessibilityDescription:"VPNBar 流量")?.withSymbolConfiguration(.init(pointSize:13,weight:.medium))
   btn?.image?.isTemplate=true
   btn?.imagePosition = .imageLeading
   if !stale,let u=b.used,let t=b.total,let when=b.updated {
@@ -245,13 +279,13 @@ class Quota:NSObject,NSApplicationDelegate,NSWindowDelegate {
    btn?.title=""
    btn?.imagePosition = .imageOnly
    btn?.image=badge
-   btn?.setAccessibilityLabel("速云剩余 "+title+"，"+label)
+   btn?.setAccessibilityLabel("VPNBar 剩余 "+title+"，"+label)
   }else{
-   btn?.setAccessibilityLabel("速云 "+title)
+   btn?.setAccessibilityLabel("VPNBar "+title)
    btn?.contentTintColor=nil
    btn?.attributedTitle=NSAttributedString(string:title)
   }
-  btn?.toolTip="速云官网 · 剩余 "+b.remaining
+  btn?.toolTip=lastError ?? "VPNBar · 剩余 "+b.remaining
   btn?.target=self
   btn?.action = #selector(toggle)
   let content=UsageView(b,busy,stale)
@@ -269,8 +303,15 @@ class Quota:NSObject,NSApplicationDelegate,NSWindowDelegate {
    content.addSubview(button)
    return button
   }
-  action(busy ? "刷新中" : "立即刷新","arrow.clockwise",#selector(refresh),12,77).isEnabled = !busy && !CommandLine.arguments.contains("--demo")
-  action(login ? "登录速云" : "速云官网","arrow.up.right.square",#selector(openSite),100,80).toolTip="打开速云官网"
+  action(busy ? "刷新中" : "立即刷新","arrow.clockwise",#selector(refresh),12,77).isEnabled = !busy && !demo && !mode.isEmpty
+  action(mode=="web" ? "速云官网" : "设置",mode=="web" ? "arrow.up.right.square" : "gearshape",mode=="web" ? #selector(openSite) : #selector(configureSource),100,80).isEnabled = !demo
+  if mode=="web" {
+   let gear=action("","slider.horizontal.3",#selector(configureSource),0,28)
+   gear.frame=NSRect(x:171,y:4,width:28,height:23)
+   gear.imagePosition = .imageOnly
+   gear.toolTip="流量来源设置"
+   gear.setAccessibilityLabel("流量来源设置")
+  }
   let exitButton=action("退出","power",#selector(quit),199,55)
   exitButton.toolTip="退出 VPNBar"
   panel.contentView=glassPanel(content)
@@ -302,21 +343,43 @@ class Quota:NSObject,NSApplicationDelegate,NSWindowDelegate {
   panel.orderOut(nil)
  }
  func windowDidResignKey(_ notification:Notification){dismiss()}
+ func persist(){try? JSONEncoder().encode(b).write(to:state,options:.atomic)}
+ @objc func configureSource(){
+  dismiss();settings.show(mode,resetDay)
+  if let message=lastError,mode=="feed" {settings.note.stringValue=message}
+ }
  @objc func openSite(){
   dismiss()
   NSWorkspace.shared.open([URL(string:"https://www.suyun1.cc/#/more")!],withApplicationAt:URL(fileURLWithPath:"/Applications/ego lite.app"),configuration:NSWorkspace.OpenConfiguration())
  }
  @objc func quit(){NSApp.terminate(nil)}
  @objc func refresh(){
-  guard !CommandLine.arguments.contains("--demo"), !busy else{return};busy=true;draw()
+  guard !demo,!busy,!mode.isEmpty else{return}
+  busy=true;draw()
+  let token=generation
+  if mode=="feed" {
+   DispatchQueue.global(qos:.utility).async {
+    let result=Result{try FeedReader.fetch(Vault.load())}
+    DispatchQueue.main.async {
+     guard self.generation==token else{return}
+     switch result {
+     case .success(let value): self.b.receive(value.result);self.lastError=nil
+     case .failure(let error): self.b.receive("RESULT error");self.lastError=(error as? FeedError ?? .network).rawValue
+     }
+     self.busy=false;self.persist();self.draw()
+    }
+   }
+   return
+  }
   DispatchQueue.global(qos:.utility).async {
    var line=run("read")
    if line=="RESULT error" || line.isEmpty {line=run("read")}
    let result=line
    if line != "RESULT busy" {_=run("close")}
    DispatchQueue.main.async{
+    guard self.generation==token else{return}
     self.b.receive(result);self.busy=false;self.draw()
-    try? JSONEncoder().encode(self.b).write(to:state,options:.atomic)
+    self.persist()
    }
   }
  }
@@ -324,6 +387,12 @@ class Quota:NSObject,NSApplicationDelegate,NSWindowDelegate {
 let app=NSApplication.shared
 app.setActivationPolicy(.accessory)
 try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+let menu=NSMenu()
+let edit=NSMenu(title:"编辑")
+edit.addItem(withTitle:"粘贴",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
+edit.addItem(withTitle:"全选",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
+menu.addItem(withTitle:"编辑",action:nil,keyEquivalent:"").submenu=edit
+app.mainMenu=menu
 let delegate=Quota()
 app.delegate=delegate
 app.run()
