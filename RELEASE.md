@@ -1,5 +1,19 @@
-# VPNBar v0.2.0 · 通用订阅预览版
+# VPNBar v0.5.1
 
-粘贴 HTTPS 订阅链接，选择每月重置日，验证用量后保存。通用模式不依赖浏览器，支持返回 Subscription-Userinfo 上传量、下载量和有限总额的订阅。每次跟踪一个套餐，链接保存在本机钥匙串。
+macOS 14+ · Apple Silicon / Intel
 
-保留速云官网登录模式、自然日预算、三色预警和 10 分钟自动刷新。需 macOS 14+，Apple Silicon 与 Intel 通用包，未经 Apple 公证。已用模拟服务验证，尚未对各服务商逐家实测。
+- 自动查找本机 Clash / Mihomo 控制器。仅在候选唯一时尝试连接，需要密钥或存在多个候选时请手动设置。
+- 首次添加订阅时，按提示粘贴 HTTPS 链接、验证用量、保存到钥匙串。
+- 默认显示活跃代理流量前三名，可在「查看全部」关闭。
+- 改进 Helper、Python 中转和缺少进程名时的 App 识别。≈ 表示估算，账单以服务商为准。
+
+智能分流默认关闭。安装包采用临时签名，未经 Apple 公证。Intel 仅完成编译，未做实机验证。
+
+## English
+
+- Discover local Clash / Mihomo controllers. A single candidate is tried automatically. Multiple candidates or authentication require manual setup.
+- Paste an HTTPS subscription URL, verify usage and save to Keychain.
+- Top three active proxy apps appear by default. Disable this under See all.
+- Improved attribution for helpers, Python relays and missing process names. ≈ indicates estimates. Use provider figures for billing.
+
+Smart routing is off by default. Ad hoc signed and not notarized. Intel build only, not tested on Intel hardware.

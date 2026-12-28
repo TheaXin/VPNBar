@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 let home = FileManager.default.homeDirectoryForCurrentUser
 let dir = home.appendingPathComponent("Library/Application Support/VPNBar")
@@ -24,6 +25,7 @@ struct Balance:Codable {
   else if status != "login"{status="offline"}
  }
 }
+let monitorOnly=CommandLine.arguments.contains("--monitor-only")
 let demo = CommandLine.arguments.contains("--demo")
 let prefs=UserDefaults.standard
 var mode=demo ? "demo" : prefs.string(forKey:"source") ?? (FileManager.default.fileExists(atPath:state.path) ? "web" : "")
@@ -101,6 +103,16 @@ if CommandLine.arguments.contains("--test"){
  precondition(cycleDays(iso.date(from:"2028-02-29T10:00:00+08:00")!).today==1)
  precondition(cycleDays(iso.date(from:"2026-02-28T10:00:00+08:00")!).days==31)
  resetDay=17
+ let date=test.updated!
+ let forecast=Projection(test,at:date)!
+ precondition(forecast.average==14 && forecast.projected==66 && abs(forecast.allowance-472.0/30)<0.0001)
+ precondition(forecast.percent(false)=="94%" && forecast.percent(true)=="6%")
+ precondition(Projection(test,at:forecast.reset)==nil)
+ test.used=600
+ let exhausted=Projection(test,at:date)!
+ precondition(exhausted.left==0 && exhausted.allowance==0 && exhausted.projected<0)
+ test.used=0
+ precondition(Projection(test,at:date)!.projected==500)
  print("OK",daily(test),daily(b),b.remaining,details(b),resetLabel(Date()));exit(0)
 }
 func run(_ file:String)->String {
@@ -118,122 +130,34 @@ func run(_ file:String)->String {
  return String(decoding:data,as:UTF8.self).components(separatedBy:"\n").first{$0.hasPrefix("RESULT ")} ?? ""
 }
 func warningInk(_ i:Int)->NSColor {
- [NSColor(srgbRed:0.25,green:1,blue:0.46,alpha:1),NSColor(srgbRed:1,green:0.62,blue:0.09,alpha:1),NSColor(srgbRed:1,green:0.22,blue:0.22,alpha:1)][i]
+ let rgb:[(CGFloat,CGFloat,CGFloat)]=[(139,214,146),(239,186,118),(235,139,139)]
+ let (r,g,b)=rgb[i]
+ return NSColor(displayP3Red:r/255,green:g/255,blue:b/255,alpha:1)
 }
-func glassPanel(_ content:UsageView)->NSView {
- let wrapper=NSView(frame:content.bounds)
- wrapper.setFrameOrigin(.zero)
- wrapper.appearance=NSAppearance(named:.darkAqua)
- wrapper.wantsLayer=true;wrapper.layer?.cornerRadius=18;wrapper.layer?.masksToBounds=true
- content.autoresizingMask=[.width,.height]
- let frame=wrapper.bounds
- if let type=NSClassFromString("NSGlassEffectView") as? NSView.Type,
-    let glass=type.perform(NSSelectorFromString("new"))?.takeRetainedValue() as? NSView,
-    glass.responds(to:NSSelectorFromString("setContentView:")),
-    glass.responds(to:NSSelectorFromString("setCornerRadius:")){
-   glass.frame=frame
-   if glass.responds(to:NSSelectorFromString("setStyle:")){glass.setValue(1,forKey:"style")}
-   if glass.responds(to:NSSelectorFromString("setTintColor:")){
-    glass.setValue(NSColor.black.withAlphaComponent(0.42),forKey:"tintColor")
-   }
-   glass.setValue(18.0,forKey:"cornerRadius")
-   glass.setValue(content,forKey:"contentView")
-   wrapper.addSubview(glass)
- } else {
-   let blur=NSVisualEffectView(frame:frame)
-   blur.material = .popover;blur.state = .active
-   blur.wantsLayer=true;blur.layer?.cornerRadius=18;blur.layer?.masksToBounds=true
-   blur.addSubview(content);wrapper.addSubview(blur)
- }
- return wrapper
-}
-final class UsageView:NSView {
- override var isFlipped:Bool {true}
- init(_ b:Balance,_ busy:Bool,_ stale:Bool){
-  super.init(frame:NSRect(x:0,y:0,width:268,height:252))
-  let dim=NSColor.white.withAlphaComponent(0.88)
-  var accent=dim
-  if !stale,let u=b.used,let t=b.total,let when=b.updated {
-   let hue=warningInk(level(u,budget(when,t),t))
-   accent=NSColor(srgbRed:hue.redComponent,green:hue.greenComponent,blue:hue.blueComponent,alpha:1).blended(withFraction:0.18,of:.gray) ?? hue
-  }
-  func label(_ s:String,_ x:CGFloat,_ y:CGFloat,_ size:CGFloat,_ weight:NSFont.Weight = .regular,_ color:NSColor = .white,_ right:Bool=false){
-   let l=NSTextField(labelWithString:s)
-   l.font = .systemFont(ofSize:size,weight:weight)
-   l.textColor=color
-   l.sizeToFit()
-   if !right && (y==48 || y==78 || y==128) {
-    let maxWidth:CGFloat = y==128 ? 119 : 174
-    while l.frame.width>maxWidth && (l.font?.pointSize ?? 0)>10 {
-     l.font = .systemFont(ofSize:(l.font?.pointSize ?? size)-1,weight:weight)
-     l.sizeToFit()
-    }
-   }
-   l.setFrameOrigin(NSPoint(x:right ? x-l.frame.width : x,y:y))
-   addSubview(l)
-  }
-  func rule(_ y:CGFloat){
-   let line=NSBox(frame:NSRect(x:14,y:y,width:240,height:1))
-   line.boxType = .separator
-   addSubview(line)
-  }
-  label("VPNBar",14,9,13,.medium)
-  label(demo ? "演示" : mode=="feed" ? "订阅" : mode=="web" ? "速云" : "未设置",254,10,11,.regular,dim,true)
-  label("剩余流量",14,33,11,.regular,dim)
-  let valid=b.used != nil && b.total != nil
-  let u=b.used ?? 0,t=b.total ?? 0
-  let amount=valid ? String(format:"%.2f GB",max(0,t-u)) : "—"
-  label(amount,13,48,amount.count>11 ? 17 : 22,.medium)
-  label(valid ? String(format:"已用 %.2f / 共 %.2f GB",u,t) : "等待用量数据",14,78,11,.regular,dim)
-  let pct=valid && t>0 ? max(0,1-u/t) : 0
-  let ring=NSImage(size:NSSize(width:62,height:62),flipped:false){_ in
-   for (fraction,color) in [(1.0,NSColor.tertiaryLabelColor.withAlphaComponent(0.18)),(pct,stale ? dim : accent)] where fraction>0 {
-    let path=NSBezierPath()
-    path.appendArc(withCenter:NSPoint(x:31,y:31),radius:27,startAngle:90,endAngle:90-360*fraction,clockwise:true)
-    path.lineWidth=4;path.lineCapStyle = .round
-    color.setStroke();path.stroke()
-   }
-   return true
-  }
-  let iv=NSImageView(frame:NSRect(x:193,y:31,width:62,height:62))
-  iv.image=ring;addSubview(iv)
-  label(b.remaining,0,54,13,.medium)
-  if let l=subviews.last as? NSTextField {l.setFrameOrigin(NSPoint(x:224-l.frame.width/2,y:54))}
-  rule(102)
-  let values=daily(b)
-  for j in 0...1 {
-   let x=CGFloat(14+j*123)
-   label(j==0 ? "日均可用" : "实际日均用量",x,111,11,.regular,dim)
-   label(values[j].components(separatedBy:"    ").last ?? "—",x,128,13,.medium)
-  }
-  rule(153)
-  let parts=resetLabel(Date()).components(separatedBy:"   ·   ")
-  label(parts[0],14,162,12,.regular)
-  label(parts.last ?? "",254,162,12,.regular,dim,true)
-  let f=DateFormatter();f.dateFormat=stale ? "MM-dd HH:mm" : "HH:mm"
-  let stamp=b.updated.map{f.string(from:$0)+" 更新"} ?? "尚未同步"
-  label(busy ? "正在刷新…" : b.status=="login" ? "请重新登录" : mode.isEmpty ? "点击设置添加订阅" : stale ? "暂未同步" : "每 10 分钟刷新",14,185,11,.regular,dim)
-  rule(207)
-  label(stamp,254,185,11,.regular,dim,true)
- }
- required init?(coder:NSCoder){fatalError()}
-}
-
-final class GlassWindow:NSPanel {
- override var canBecomeKey:Bool {true}
- override func cancelOperation(_ sender:Any?){orderOut(nil)}
-}
-class Quota:NSObject,NSApplicationDelegate,NSWindowDelegate {
+@MainActor
+class Quota:NSObject,NSApplicationDelegate,NSWindowDelegate,NSPopoverDelegate {
  let item=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
- var b=(try? JSONDecoder().decode(Balance.self,from:Data(contentsOf:state))) ?? Balance()
+ var b=(demo || monitorOnly) ? Balance() : (try? JSONDecoder().decode(Balance.self,from:Data(contentsOf:state))) ?? Balance()
  let settings=Settings()
  var generation=0
  var lastError:String?
  var busy=false
  func applicationDidFinishLaunching(_ notification:Notification){
-  configurePanel()
+  UserDefaults.standard.register(defaults:["showProxySummary":true])
+  panel.behavior = .transient
+  panel.delegate=self
+  if monitorOnly {
+   item.button?.title="VPNBar"
+   item.button?.target=self
+   item.button?.action = #selector(activity)
+   activity()
+   return
+  }
+  if CommandLine.arguments.contains("--dashboard") {
+   DispatchQueue.main.async { [weak self] in self?.openDashboard() }
+  }
   if CommandLine.arguments.contains("--demo") {
-   b.receive("RESULT 12 500")
+   b.receive("RESULT 128 500")
    draw()
    return
   }
@@ -245,104 +169,131 @@ class Quota:NSObject,NSApplicationDelegate,NSWindowDelegate {
    prefs.set(source,forKey:"source");prefs.set(day,forKey:"resetDay")
    if let traffic=traffic {self.b.receive(traffic.result)}
    self.persist();self.draw()
+   if traffic != nil { DispatchQueue.main.async { self.openDashboard() } }
    if traffic==nil && !mode.isEmpty {self.refresh()}
   }
-  if mode.isEmpty {b=Balance();draw();configureSource()} else {refresh()}
-  Timer.scheduledTimer(withTimeInterval:600,repeats:true){[weak self] _ in self?.refresh()}.tolerance=3
+  if mode.isEmpty {b=Balance();draw();openDashboard()} else {refresh()}
+  if router.lease != nil {routing()}
+  Timer.scheduledTimer(withTimeInterval:600,repeats:true){[weak self] _ in Task { @MainActor in self?.refresh() }}.tolerance=3
+ }
+ private lazy var router=Router()
+ private var routeWindow:NSWindow?
+ func routing(){
+  dismiss()
+  if routeWindow==nil {
+   let controller=NSHostingController(rootView:RoutingPanel(router:router))
+   let window=NSWindow(contentViewController:controller)
+   window.title="VPNBar · "+tr("智能分流","Smart routing")
+   window.styleMask=[.titled,.closable]
+   window.isReleasedWhenClosed=false
+   window.center()
+   routeWindow=window
+  }
+  NSApp.activate(ignoringOtherApps:true)
+  routeWindow?.makeKeyAndOrderFront(nil)
+ }
+ func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
+  if demo || monitorOnly || router.lease==nil {return .terminateNow}
+  if router.busy {routing();return .terminateCancel}
+  Task { @MainActor in
+   let ok=await router.restore()
+   if !ok {routing()}
+   sender.reply(toApplicationShouldTerminate:ok)
+  }
+  return .terminateLater
+ }
+ @MainActor private lazy var monitor=ActivityWindow()
+ @objc func activity(){dismiss();Task { @MainActor in self.monitor.show() }}
+ private var fallback:NSWindow?
+ private var fallbackHost:NSHostingController<Dashboard>?
+ func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
+  if monitorOnly { activity();return true }
+  if settings.window.isVisible { settings.window.makeKeyAndOrderFront(nil) }
+  else { openDashboard() }
+  return false
+ }
+ func openDashboard(){
+  dismiss()
+  draw()
+  guard let detail=host?.rootView else{return}
+  if fallback==nil {
+   let controller=NSHostingController(rootView:detail)
+   let window=NSWindow(contentViewController:controller)
+   window.title="VPNBar"
+   window.styleMask=[.titled,.closable]
+   window.isReleasedWhenClosed=false
+   window.setContentSize(controller.view.fittingSize)
+   window.center()
+   window.delegate=self
+   fallbackHost=controller
+   fallback=window
+  }
+  NSApp.activate(ignoringOtherApps:true)
+  fallback?.makeKeyAndOrderFront(nil)
+  monitor.model.showSummary()
+ }
+ let panel=NSPopover()
+ var host:NSHostingController<Dashboard>?
+ var showUsed = !demo && prefs.bool(forKey:"showUsed")
+ func switchDisplay(){
+  showUsed.toggle()
+  if !demo {prefs.set(showUsed,forKey:"showUsed")}
+  draw()
  }
  func draw(){
-  let login=mode=="web" && b.status=="login"
-  let stale=b.status != "ok" || Date().timeIntervalSince(b.updated ?? .distantPast)>720
-  let title=login ? "速云需登录" : (b.used==nil ? "VPNBar" : (stale ? "~" : "")+b.remaining)
-  let btn=item.button
-  btn?.image=NSImage(systemSymbolName:"globe",accessibilityDescription:"VPNBar 流量")?.withSymbolConfiguration(.init(pointSize:13,weight:.medium))
-  btn?.image?.isTemplate=true
-  btn?.imagePosition = .imageLeading
-  if !stale,let u=b.used,let t=b.total,let when=b.updated {
-   let limit=budget(when,t)
-   let i=level(u,limit,t)
-   let label=["绿色","超过预算","用量预警"][i]
-   let ink=warningInk(i)
-   let text=NSAttributedString(string:title,attributes:[.foregroundColor:ink,.font:NSFont.systemFont(ofSize:13,weight:.semibold)])
-   let badge=NSImage(size:NSSize(width:ceil(text.size().width)+19,height:18),flipped:false){ _ in
-    ink.setStroke()
-    let grid=NSBezierPath()
-    grid.lineWidth=1.15
-    grid.appendOval(in:NSRect(x:1,y:2,width:14,height:14))
-    grid.appendOval(in:NSRect(x:5,y:2,width:6,height:14))
-    grid.move(to:NSPoint(x:1,y:9));grid.line(to:NSPoint(x:15,y:9))
-    grid.stroke()
-    text.draw(at:NSPoint(x:19,y:round((18-text.size().height)/2)))
-    return true
-   }
-   badge.isTemplate=false
-   btn?.title=""
-   btn?.imagePosition = .imageOnly
-   btn?.image=badge
-   btn?.setAccessibilityLabel("VPNBar 剩余 "+title+"，"+label)
-  }else{
-   btn?.setAccessibilityLabel("VPNBar "+title)
-   btn?.contentTintColor=nil
-   btn?.attributedTitle=NSAttributedString(string:title)
+  let now=Date()
+  let plan=Projection(b,at:now)
+  var issue=lastError
+  if b.status=="login" {issue=tr("请登录速云后刷新","Sign in to Suyun and refresh.")}
+  else if b.status=="offline" && issue==nil {issue=tr("刷新失败，请检查网络","Refresh failed. Check your network.")}
+  else if !demo, let stamp=b.updated, plan==nil || now.timeIntervalSince(stamp)>720 || !cycle(now).0.isDate(now,inSameDayAs:stamp) {
+   issue=issue ?? tr("数据已过期，请刷新","Out of date. Refresh to update.")
   }
-  btn?.toolTip=lastError ?? "VPNBar · 剩余 "+b.remaining
+  let title=plan?.percent(showUsed) ?? "—"
+  let ink:NSColor
+  if let plan,let stamp=b.updated,issue==nil {
+   ink=warningInk(level(plan.used,budget(stamp,plan.total),plan.total))
+  }else{ink = .secondaryLabelColor}
+  let btn=item.button
+  let header=NSAttributedString(string:"VPN",attributes:[.font:NSFont.systemFont(ofSize:10,weight:.semibold),.foregroundColor:NSColor.labelColor])
+  let value=NSAttributedString(string:title,attributes:[.font:NSFont.systemFont(ofSize:12.5,weight:.semibold),.foregroundColor:ink])
+  let width=max(30,ceil(value.size().width))
+  let badge=NSImage(size:NSSize(width:width,height:24),flipped:false){ _ in
+   header.draw(at:NSPoint(x:0,y:13))
+   value.draw(at:NSPoint(x:0,y:-1))
+   return true
+  }
+  btn?.image=badge
+  btn?.imagePosition = .imageOnly
+  btn?.imageScaling = .scaleNone
+  let hint=issue ?? (showUsed ? tr("已用 ","Used ") : tr("剩余 ","Remaining "))+title
+  btn?.setAccessibilityLabel("VPNBar "+hint)
+  btn?.toolTip=hint
   btn?.target=self
   btn?.action = #selector(toggle)
-  let content=UsageView(b,busy,stale)
-  func action(_ name:String,_ symbol:String,_ selector:Selector,_ x:CGFloat,_ width:CGFloat)->NSButton {
-   let button=NSButton(title:name,target:self,action:selector)
-   button.frame=NSRect(x:x,y:212,width:width,height:31)
-   button.isBordered=false
-   button.bezelStyle = .regularSquare
-   button.setButtonType(.momentaryChange)
-   button.font = .systemFont(ofSize:12,weight:.regular)
-   button.image=NSImage(systemSymbolName:symbol,accessibilityDescription:nil)?.withSymbolConfiguration(.init(pointSize:11,weight:.regular))
-   button.imagePosition = .imageLeft
-   button.contentTintColor = .white
-   button.attributedTitle=NSAttributedString(string:name,attributes:[.foregroundColor:NSColor.white,.font:NSFont.systemFont(ofSize:12,weight:.regular)])
-   content.addSubview(button)
-   return button
+  let detail=Dashboard(feed:monitor.model,routing:routing,plan:plan,stamp:b.updated,usedMode:showUsed,busy:busy,issue:issue,
+    refresh:refresh,toggle:switchDisplay,settings:configureSource,website:openSite,quit:quit,activity:activity)
+  if let host {host.rootView=detail}
+  else {host=NSHostingController(rootView:detail);panel.contentViewController=host}
+  if let host {panel.contentSize=host.view.fittingSize}
+  if let fallbackHost {
+   fallbackHost.rootView=detail
+   fallback?.setContentSize(fallbackHost.view.fittingSize)
   }
-  action(busy ? "刷新中" : "立即刷新","arrow.clockwise",#selector(refresh),12,77).isEnabled = !busy && !demo && !mode.isEmpty
-  action(mode=="web" ? "速云官网" : "设置",mode=="web" ? "arrow.up.right.square" : "gearshape",mode=="web" ? #selector(openSite) : #selector(configureSource),100,80).isEnabled = !demo
-  if mode=="web" {
-   let gear=action("","slider.horizontal.3",#selector(configureSource),0,28)
-   gear.frame=NSRect(x:171,y:4,width:28,height:23)
-   gear.imagePosition = .imageOnly
-   gear.toolTip="流量来源设置"
-   gear.setAccessibilityLabel("流量来源设置")
-  }
-  let exitButton=action("退出","power",#selector(quit),199,55)
-  exitButton.toolTip="退出 VPNBar"
-  panel.contentView=glassPanel(content)
-  panel.invalidateShadow()
- }
- let panel=GlassWindow(contentRect:NSRect(x:0,y:0,width:268,height:252),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
- var outside:Any?
- func configurePanel(){
-  panel.isOpaque=false;panel.backgroundColor = .clear;panel.hasShadow=false
-  panel.level = .popUpMenu
-  panel.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.transient]
-  panel.hidesOnDeactivate=false
-  panel.delegate=self
  }
  @objc func toggle(){
-  if panel.isVisible {dismiss();return}
-  let mouse=NSEvent.mouseLocation
-  guard let screen=NSScreen.screens.first(where:{$0.frame.contains(mouse)}) ?? item.button?.window?.screen ?? NSScreen.main else{return}
-  let frame=screen.frame
-  let bar=item.button?.window?.frame
-  let anchor=bar.flatMap{abs($0.midX-mouse.x)<55 ? $0.midX : nil} ?? mouse.x
-  let top=min(screen.visibleFrame.maxY,frame.maxY-NSStatusBar.system.thickness)-5
-  panel.setFrameTopLeftPoint(NSPoint(x:min(frame.maxX-278,max(frame.minX+10,anchor-134)),y:top))
-  panel.makeKeyAndOrderFront(nil)
-  outside=NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown,.otherMouseDown]){[weak self] _ in self?.dismiss()}
+  if panel.isShown || fallback?.isVisible==true {dismiss();return}
+  draw()
+  if let button=item.button {panel.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)}
  }
- func dismiss(){
-  if let m=outside {NSEvent.removeMonitor(m);outside=nil}
-  panel.orderOut(nil)
+ func popoverDidShow(_ notification:Notification){monitor.model.showSummary()}
+ func popoverDidClose(_ notification:Notification){
+  if fallback?.isVisible != true {monitor.model.hideSummary()}
  }
- func windowDidResignKey(_ notification:Notification){dismiss()}
+ func windowWillClose(_ notification:Notification){monitor.model.hideSummary()}
+ func windowDidMiniaturize(_ notification:Notification){monitor.model.hideSummary()}
+ func windowDidDeminiaturize(_ notification:Notification){monitor.model.showSummary()}
+ func dismiss(){monitor.model.hideSummary();panel.performClose(nil);fallback?.orderOut(nil)}
  func persist(){try? JSONEncoder().encode(b).write(to:state,options:.atomic)}
  @objc func configureSource(){
   dismiss();settings.show(mode,resetDay)
@@ -364,7 +315,7 @@ class Quota:NSObject,NSApplicationDelegate,NSWindowDelegate {
      guard self.generation==token else{return}
      switch result {
      case .success(let value): self.b.receive(value.result);self.lastError=nil
-     case .failure(let error): self.b.receive("RESULT error");self.lastError=(error as? FeedError ?? .network).rawValue
+     case .failure(let error): self.b.receive("RESULT error");self.lastError=(error as? FeedError ?? .network).message
      }
      self.busy=false;self.persist();self.draw()
     }
@@ -386,13 +337,13 @@ class Quota:NSObject,NSApplicationDelegate,NSWindowDelegate {
 }
 let app=NSApplication.shared
 app.setActivationPolicy(.accessory)
-try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+if !demo && !monitorOnly {try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])}
 let menu=NSMenu()
-let edit=NSMenu(title:"编辑")
-edit.addItem(withTitle:"粘贴",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
-edit.addItem(withTitle:"全选",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
-menu.addItem(withTitle:"编辑",action:nil,keyEquivalent:"").submenu=edit
+let edit=NSMenu(title:tr("编辑","Edit"))
+edit.addItem(withTitle:tr("粘贴","Paste"),action:#selector(NSText.paste(_:)),keyEquivalent:"v")
+edit.addItem(withTitle:tr("全选","Select All"),action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
+menu.addItem(withTitle:tr("编辑","Edit"),action:nil,keyEquivalent:"").submenu=edit
 app.mainMenu=menu
-let delegate=Quota()
+let delegate=MainActor.assumeIsolated { Quota() }
 app.delegate=delegate
 app.run()
