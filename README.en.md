@@ -2,6 +2,8 @@
 
 A native macOS menu bar app for tracking a VPN data plan. [简体中文](README.md)
 
+https://github.com/user-attachments/assets/baaa674e-3a95-4550-8cf2-c10862c6f07d
+
 ![VPNBar with sample data](demo-en.png)
 
 Choose Add subscription, paste a trusted HTTPS link, set the reset day, verify usage and save to Keychain.

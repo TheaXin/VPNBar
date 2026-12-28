@@ -4,6 +4,8 @@
 
 [查看更新说明](RELEASE.md) · [English](README.en.md)
 
+https://github.com/user-attachments/assets/baaa674e-3a95-4550-8cf2-c10862c6f07d
+
 <img src="demo.png" width="306" alt="VPNBar 模拟用量"> <img src="setup.png" width="390" alt="首次打开的订阅设置">
 
 ## 让本机 AI 帮你安装
