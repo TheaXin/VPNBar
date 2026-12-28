@@ -6,6 +6,14 @@
 
 <img src="demo.png" width="306" alt="VPNBar 模拟用量"> <img src="setup.png" width="390" alt="首次打开的订阅设置">
 
+## 让本机 AI 帮你安装
+
+把下面这句话复制给能操作 Mac 的 AI 助手。支持 macOS 14+。
+
+> 请帮我安装 https://github.com/TheaXin/VPNBar ，阅读 Setup/AGENTS.md 后运行安装助手，验证安装并打开面板。保留已有设置，订阅和分流由我在应用内确认。
+
+也可在源码目录执行 `bash Setup/VPNBar.command`。脚本核验固定版本、检查本机常用控制端口并安装到个人应用目录。可加 `--check` 只检查。应用未公证，不会替你修改系统代理或设置自动分流。不要把订阅链接或控制密钥发给 AI。
+
 ## 快速开始
 
 下载通用 ZIP，解压后将 VPNBar 拖入「应用程序」。需要 macOS 14 或更新版本。首次打开可直接选择以下任意功能，不必先配置其他两项。

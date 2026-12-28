@@ -6,6 +6,14 @@ A native macOS menu bar app for tracking a VPN data plan. [简体中文](README.
 
 Choose Add subscription, paste a trusted HTTPS link, set the reset day, verify usage and save to Keychain.
 
+## Local AI-assisted installation
+
+On macOS 14+, give a Mac-capable assistant this instruction.
+
+> Install https://github.com/TheaXin/VPNBar using Setup/AGENTS.md. Check installation and open the dashboard. Preserve existing settings. I will enter credentials and approve routing myself.
+
+Or run `bash Setup/VPNBar.command` from the checkout. Add `--check` to validate without installing. The installer verifies a pinned release, checks local controller ports and installs under ~/Applications. Ad hoc signed, not notarized. Never share subscriptions or secrets in chat.
+
 ## Live connections and top apps
 
 ![Sample activity](activity-en.png)
